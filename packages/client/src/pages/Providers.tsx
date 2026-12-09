@@ -23,6 +23,7 @@ export default function Providers() {
   const [providers, setProviders] = useState<ProviderListItem[]>([]);
   const [keys, setKeys] = useState<Awaited<ReturnType<typeof api.getKeys>>>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [validating, setValidating] = useState(false);
   const [validation, setValidation] = useState<ProviderValidationReport | null>(null);
   const [validationError, setValidationError] = useState("");
@@ -35,12 +36,14 @@ export default function Providers() {
   }, []);
 
   async function load() {
+    setLoading(true);
+    setLoadError(false);
     try {
       const [providerRows, keyRows] = await Promise.all([api.getProviders(), api.getKeys()]);
       setProviders(providerRows);
       setKeys(keyRows);
-    } catch (e) {
-      console.error("Failed to load providers:", e);
+    } catch {
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -81,14 +84,20 @@ export default function Providers() {
       </div>
 
       <section className="card space-y-3" aria-label="Provider validation">
-        <button className="btn-primary w-full sm:w-auto min-h-[44px]" disabled={validating} onClick={validate}>{validating ? 'Validating configured providers…' : 'Validate All Configured Providers'}</button>
+        <button className="btn-primary w-full sm:w-auto min-h-[44px]" disabled={validating || loading || loadError} onClick={validate}>{validating ? 'Validating configured providers…' : 'Validate All Configured Providers'}</button>
         <label className="flex items-start gap-2 text-sm text-gray-700 min-h-[44px] cursor-pointer"><input type="checkbox" checked={includeFreeGeneration} disabled={validating} onChange={e => setIncludeFreeGeneration(e.target.checked)} className="mt-1" />Include one tiny generation per provider when zero-cost inference is established</label>
-        <p className="text-xs text-gray-600">Paid inference is always skipped. Previous generation evidence is preserved. OpenRouter generation remains deferred.</p>
+        <p className="text-xs text-gray-600">This check skips paid inference and preserves previous generation evidence. It does not generate with OpenRouter.</p>
         <p role="status" className="text-sm text-gray-700">{validating ? 'Running sequential checks; you can wait here for the complete matrix.' : validation ? 'Validation completed. Missing keys are needs-setup entries.' : ''}</p>
         {validationError && <p role="alert" className="text-red-700">{validationError}</p>}
         {validation && <div className="overflow-x-auto" tabIndex={0} aria-label="Provider validation matrix"><table className="text-xs w-full text-left"><caption className="text-left py-2">Local validation — {new Date(validation.completedAt).toLocaleString()}</caption><thead><tr>{['Provider','Configured','Authentication','Discovery','Metadata','Models','Generation','Usage','Persistence','Quota','Overall','Get key / Setup'].map(label => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead><tbody>{validation.providers.flatMap(provider => provider.keys.length ? provider.keys.map((key, index) => <tr key={key.keyId} className="border-t"><th scope="row" className="p-2">{provider.providerName}{provider.keys.length > 1 ? ' — key '+(index+1) : ''}</th><td className="p-2">Yes</td><td className="p-2">{key.authentication}</td><td className="p-2">{key.discovery}</td><td className="p-2">{key.metadata}</td><td className="p-2">{key.modelCount}</td><td className="p-2" title={key.reason}>{key.generation}</td><td className="p-2">{key.observedUsage}</td><td className="p-2">{key.persistence}</td><td className="p-2">{key.quota}</td><td className="p-2">{key.overall}</td><td className="p-2">{provider.onboarding?.apiKeyUrl && <a href={provider.onboarding.apiKeyUrl} target="_blank" rel="noopener noreferrer" className="text-primary-700">Official setup</a>}</td></tr>) : [<tr key={provider.providerId} className="border-t"><th scope="row" className="p-2">{provider.providerName}</th><td className="p-2">No</td><td className="p-2" colSpan={9}>NOT CONFIGURED — generation skipped, no credential</td><td className="p-2">{provider.onboarding?.apiKeyUrl ? <a href={provider.onboarding.apiKeyUrl} target="_blank" rel="noopener noreferrer" className="text-primary-700">Get API Key / Setup</a> : 'Service owner setup'}</td></tr>])}</tbody></table></div>}
       </section>
 
+      {loadError && <div className="card space-y-3">
+        <p role="alert" className="text-sm text-red-700">Could not load the provider catalog. Check that the local API Tester server is running.</p>
+        <button className="btn-secondary min-h-[44px]" onClick={load}>Retry loading providers</button>
+      </div>}
+      {loading && <p role="status" className="text-sm text-gray-600">Loading providers…</p>}
+      {!loading && !loadError && <>
       {/* Filters */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <input
@@ -169,7 +178,7 @@ export default function Providers() {
         })}
       </div></section>)}
 
-      {filtered.length === 0 && !loading && (
+      {filtered.length === 0 && (
         <div className="card flex flex-col items-center justify-center py-12 text-center">
           <p className="text-sm text-gray-500">No providers found matching your criteria</p>
         </div>
@@ -178,6 +187,7 @@ export default function Providers() {
       <p className="text-xs text-center text-gray-500">
         {filtered.length} providers shown - Connect API keys to enable testing
       </p>
+      </>}
     </div>
   );
 }
