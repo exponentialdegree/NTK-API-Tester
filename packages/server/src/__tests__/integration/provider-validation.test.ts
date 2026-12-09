@@ -65,13 +65,25 @@ describe('consolidated provider validation', () => {
         await request(app).post('/api/models/key/' + id + '/refresh').send({});
         expect(db.select().from(providerModels).where(eq(providerModels.apiKeyId, id)).all()[0].accessClassification).toBe('verified_generation');
     });
-    it('never retries OpenRouter generation even when free testing requested', async () => {
+    it('skips OpenRouter generation without inventing a rate-limit result', async () => {
         await save('openrouter');
         mocked.mockImplementation(async (url) => String(url).endsWith('/key') ? ok({ data: { is_free_tier: true, usage: 0 } }) : ok({ data: [{ id: 'free-a', pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] }));
         const result = await request(app).post('/api/providers/validate').send({ includeFreeGeneration: true });
-        expect(result.body.providers.find((p: any) => p.providerId === 'openrouter').keys[0].generation).toBe('DEFERRED — PROVIDER RATE LIMIT');
+        expect(result.body.providers.find((p: any) => p.providerId === 'openrouter').keys[0]).toMatchObject({
+            authentication: 'PASS', discovery: 'PASS', generation: 'NOT TESTED — BATCH GENERATION DISABLED', overall: 'GENERATION NOT VERIFIED',
+        });
         expect(mocked.mock.calls.every(call => call[1]?.method !== 'POST')).toBe(true);
         expect(db.select().from(usageRecords).all()).toHaveLength(0);
+    });
+    it('reports a saved successful OpenRouter generation without attempting another', async () => {
+        const id = await save('openrouter');
+        db.insert(apiTests).values({ id: 'synthetic-prior-generation', apiKeyId: id, providerId: 'openrouter', testType: 'generation', status: 'pass', model: 'synthetic-model' }).run();
+        mocked.mockImplementation(async (url) => String(url).endsWith('/key') ? ok({ data: { is_free_tier: true, usage: 0 } }) : ok({ data: [{ id: 'synthetic-model' }] }));
+        const result = await request(app).post('/api/providers/validate').send({ includeFreeGeneration: true });
+        expect(result.body.providers.find((p: any) => p.providerId === 'openrouter').keys[0]).toMatchObject({
+            generation: 'LIVE GENERATION VERIFIED — PREVIOUS RESULT', generationModel: 'synthetic-model', overall: 'READY',
+        });
+        expect(mocked.mock.calls.every(call => call[1]?.method !== 'POST')).toBe(true);
     });
     it('does not erase a saved catalog or call it operational when discovery fails after authentication', async () => {
         const id = await save('opencode-zen');
