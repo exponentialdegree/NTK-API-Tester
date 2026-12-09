@@ -27,14 +27,14 @@ export async function validateConfiguredProviders(includeFreeGeneration = false)
                 check.modelCount = result.models.count;
                 check.quota = result.quota || result.providerKeyData ? 'PROVIDER METADATA COLLECTED' : 'NOT EXPOSED';
                 check.persistence = result.persisted.modelsPersisted && result.persisted.testHistoryPersisted ? 'PASS' : 'PARTIAL';
-                if (provider.id === 'openrouter') {
-                    check.generation = 'DEFERRED — PROVIDER RATE LIMIT';
-                    check.reason = 'V16 does not retry OpenRouter generation. Authentication/discovery and generation are independent.';
-                }
-                else if (prior.some(row => row.status === 'pass')) {
+                if (prior.some(row => row.status === 'pass')) {
                     check.generation = 'LIVE GENERATION VERIFIED — PREVIOUS RESULT';
                     check.generationModel = prior.find(row => row.status === 'pass')?.model ?? null;
                     check.reason = 'Preserved successful generation evidence; no redundant request.';
+                }
+                else if (provider.id === 'openrouter') {
+                    check.generation = 'NOT TESTED — BATCH GENERATION DISABLED';
+                    check.reason = 'This batch checks OpenRouter authentication and model discovery only. No generation was requested.';
                 }
                 else if (result.auth.ok && check.discovery === 'PASS') {
                     // Only Zen currently has independently documented zero-price metadata and a second adapter guard.
@@ -63,7 +63,8 @@ export async function validateConfiguredProviders(includeFreeGeneration = false)
                     check.persistence.startsWith('FAIL') || !result.persisted.modelsPersisted || !result.persisted.testHistoryPersisted ? 'FAIL — APPLICATION DEFECT' :
                         check.generation === 'PASS' || check.generation.startsWith('LIVE GENERATION VERIFIED') ? 'READY' :
                             check.generation.startsWith('DEFERRED') ? 'READY WITH EXTERNAL PROVIDER LIMITATION' :
-                                check.generation.startsWith('FAIL') ? check.generation : 'REQUIRES PAID VALIDATION';
+                                check.generation.startsWith('FAIL') ? check.generation :
+                                    check.generation.startsWith('NOT TESTED') ? 'GENERATION NOT VERIFIED' : 'REQUIRES PAID VALIDATION';
             }
             catch (error) {
                 check.reason = sanitizeProviderErrorDetail(error instanceof Error ? error.message : String(error)) || 'Validation failed';
