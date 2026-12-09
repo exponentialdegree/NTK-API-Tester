@@ -27,10 +27,10 @@ async function waitForHealth(url, timeout = 60000, cancelled = () => false) {
   throw new Error('Backend health readiness deadline expired.');
 }
 function applicationProcess(kind, env, port, mode) {
-  const binary = path.join(root, 'node_modules', kind === 'backend' ? 'tsx/dist/cli.mjs' : 'vite/bin/vite.js');
+  const binary = path.join(root, 'node_modules', kind === 'backend' ? 'tsx/dist/loader.mjs' : 'vite/bin/vite.js');
   if (!fs.existsSync(binary)) throw new Error('Dependencies are missing. Run npm ci from the project folder.');
   const args = kind === 'backend'
-    ? [binary, path.join(root, 'packages/server/src/index.ts')]
+    ? ['--import', require('node:url').pathToFileURL(binary).href, path.join(root, 'packages/server/src/index.ts')]
     : [binary, '--host', '127.0.0.1', '--port', String(port), '--strictPort', ...(mode ? ['--mode', mode] : [])];
   return spawn(process.execPath, args, {
     cwd: path.join(root, 'packages', kind === 'backend' ? 'server' : 'client'),
