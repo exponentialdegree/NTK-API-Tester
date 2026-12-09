@@ -74,3 +74,20 @@ test('configured provider is ready for validation while missing providers stay s
     await expect(page.getByRole('heading', { name: 'Needs setup', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Get API Key', exact: true }).first()).toHaveAttribute('href', /^https:\/\//);
 });
+
+test('provider load failure offers a retry instead of showing an empty catalog', async ({ page }) => {
+    let failed = true;
+    await page.route('**/api/keys', route => route.fulfill({ json: [] }));
+    await page.route('**/api/providers', route => failed
+        ? route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+        : route.fulfill({ json: PROVIDER_REGISTRY.map(provider => ({ ...provider, savedKeys: 0 })) }));
+    await page.goto('/providers');
+    await expect(page.getByRole('alert')).toHaveText('Could not load the provider catalog. Check that the local API Tester server is running.');
+    await expect(page.getByText('No providers found matching your criteria')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Validate All Configured Providers' })).toBeDisabled();
+    failed = false;
+    await page.getByRole('button', { name: 'Retry loading providers' }).click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Groq', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Validate All Configured Providers' })).toBeEnabled();
+});
